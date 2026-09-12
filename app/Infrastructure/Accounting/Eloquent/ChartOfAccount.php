@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Infrastructure\Accounting\Eloquent;
 
+use Database\Factories\Accounting\ChartOfAccountFactory;
+use Illuminate\Database\Eloquent\Factories\Factory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Casts\Attribute;
@@ -22,6 +24,14 @@ class ChartOfAccount extends Model
         'updated_at' => 'datetime',
         'deleted_at' => 'datetime',
     ];
+
+    // Model does not live under App\Models, so Laravel's default
+    // convention-based factory resolution can't find it — point at it
+    // explicitly instead.
+    protected static function newFactory(): Factory
+    {
+        return ChartOfAccountFactory::new();
+    }
 
     protected function createdAtFormatted(): Attribute
     {

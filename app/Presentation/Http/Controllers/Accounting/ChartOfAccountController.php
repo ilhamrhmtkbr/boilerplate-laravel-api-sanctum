@@ -4,11 +4,11 @@ declare(strict_types=1);
 
 namespace App\Presentation\Http\Controllers\Accounting;
 
-use App\Application\Accounting\ChartOfAccount\Actions\GetChartOfAccountListAction;
-use App\Application\Accounting\ChartOfAccount\Actions\GetChartOfAccountByIdAction;
-use App\Application\Accounting\ChartOfAccount\Actions\CreateChartOfAccountAction;
-use App\Application\Accounting\ChartOfAccount\Actions\UpdateChartOfAccountAction;
-use App\Application\Accounting\ChartOfAccount\Actions\DeleteChartOfAccountAction;
+use App\Application\Accounting\ChartOfAccount\Commands\CreateChartOfAccountCommand;
+use App\Application\Accounting\ChartOfAccount\Commands\UpdateChartOfAccountCommand;
+use App\Application\Accounting\ChartOfAccount\Commands\DeleteChartOfAccountCommand;
+use App\Application\Accounting\ChartOfAccount\Queries\GetChartOfAccountListQuery;
+use App\Application\Accounting\ChartOfAccount\Queries\GetChartOfAccountDetailQuery;
 use App\Application\Accounting\ChartOfAccount\DTOs\ChartOfAccountDTO;
 use App\Helpers\ResponseApiHelper;
 use App\Infrastructure\Accounting\Exports\ChartOfAccountExport;
@@ -23,20 +23,23 @@ use Illuminate\Http\Response;
 use Maatwebsite\Excel\Facades\Excel;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
 
+// Controller stays thin: HTTP in, Command/Query out, HTTP response out.
+// Reads go through Queries (no Domain involvement); writes go through
+// Commands (which use the Domain repository). No business logic here.
 class ChartOfAccountController
 {
     public function __construct(
-        private readonly GetChartOfAccountListAction  $getListAction,
-        private readonly GetChartOfAccountByIdAction  $getByIdAction,
-        private readonly CreateChartOfAccountAction   $createAction,
-        private readonly UpdateChartOfAccountAction   $updateAction,
-        private readonly DeleteChartOfAccountAction   $deleteAction,
+        private readonly GetChartOfAccountListQuery   $getListQuery,
+        private readonly GetChartOfAccountDetailQuery $getDetailQuery,
+        private readonly CreateChartOfAccountCommand  $createCommand,
+        private readonly UpdateChartOfAccountCommand  $updateCommand,
+        private readonly DeleteChartOfAccountCommand  $deleteCommand,
     ) {}
 
     public function index(Request $request): JsonResponse
     {
         try {
-            $data = ($this->getListAction)(
+            $data = ($this->getListQuery)(
                 filters: $request->only(['search', 'sort', 'order', 'page']),
                 perPage: (int) $request->get('per_page', 15),
             );
@@ -49,8 +52,8 @@ class ChartOfAccountController
     public function show(int $id): JsonResponse
     {
         try {
-            $entity = ($this->getByIdAction)($id);
-            return ResponseApiHelper::success('Data retrieved successfully.', new ChartOfAccountResource($entity));
+            $data = ($this->getDetailQuery)($id);
+            return ResponseApiHelper::success('Data retrieved successfully.', new ChartOfAccountResource($data));
         } catch (\Throwable $e) {
             return ResponseApiHelper::error($e);
         }
@@ -59,7 +62,7 @@ class ChartOfAccountController
     public function store(StoreChartOfAccountRequest $request): JsonResponse
     {
         try {
-            $entity = ($this->createAction)(ChartOfAccountDTO::fromArray($request->validated()));
+            $entity = ($this->createCommand)(ChartOfAccountDTO::fromArray($request->validated()));
             return ResponseApiHelper::created('ChartOfAccount created successfully.', new ChartOfAccountResource($entity));
         } catch (\Throwable $e) {
             return ResponseApiHelper::error($e);
@@ -69,7 +72,7 @@ class ChartOfAccountController
     public function update(UpdateChartOfAccountRequest $request, int $id): JsonResponse
     {
         try {
-            $entity = ($this->updateAction)($id, ChartOfAccountDTO::fromArray($request->validated()));
+            $entity = ($this->updateCommand)($id, ChartOfAccountDTO::fromArray($request->validated()));
             return ResponseApiHelper::success('ChartOfAccount updated successfully.', new ChartOfAccountResource($entity));
         } catch (\Throwable $e) {
             return ResponseApiHelper::error($e);
@@ -79,7 +82,7 @@ class ChartOfAccountController
     public function destroy(int $id): JsonResponse
     {
         try {
-            ($this->deleteAction)($id);
+            ($this->deleteCommand)($id);
             return ResponseApiHelper::success('ChartOfAccount deleted successfully.');
         } catch (\Throwable $e) {
             return ResponseApiHelper::error($e);
@@ -89,9 +92,9 @@ class ChartOfAccountController
     public function downloadPdf(int $id): Response|JsonResponse
     {
         try {
-            $entity = ($this->getByIdAction)($id);
+            $data = ($this->getDetailQuery)($id);
             return Pdf::loadView('pdf.accounting.chart_of_accounts-detail', [
-                'entity' => $entity,
+                'entity' => $data,
                 'title'  => 'Chart Of Accounts Report',
             ])->setPaper('a4', 'portrait')->download("chart_of_accounts-{$id}.pdf");
         } catch (\Throwable $e) {
@@ -102,7 +105,7 @@ class ChartOfAccountController
     public function exportPdf(Request $request): Response|JsonResponse
     {
         try {
-            $data = ($this->getListAction)($request->only(['search']), 9999);
+            $data = ($this->getListQuery)($request->only(['search']), 9999);
             return Pdf::loadView('pdf.accounting.chart_of_accounts-list', [
                 'items' => $data->items(),
                 'title' => 'Chart Of Accounts List',

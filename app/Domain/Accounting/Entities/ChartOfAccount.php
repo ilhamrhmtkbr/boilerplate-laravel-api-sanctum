@@ -32,4 +32,18 @@ class ChartOfAccount
             'updated_at' => $this->updatedAt?->format('Y-m-d H:i:s'),
         ];
     }
+
+    // Extension point: add behavior + invariants here once the real business
+    // rules for ChartOfAccount are known, e.g.:
+    //
+    //     public function activate(): void
+    //     {
+    //         if ($this->isAlreadyActive()) {
+    //             throw new \DomainException('ChartOfAccount is already active.');
+    //         }
+    //         // ...
+    //     }
+    //
+    // Do not add speculative behavior — an empty extension point is honest;
+    // an invented one is technical debt.
 }
