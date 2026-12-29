@@ -8,13 +8,16 @@ use App\Application\Shared\DTOs\PaginatedResult;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Resources\Json\JsonResource;
 
-/** Bentuk respons API yang seragam: {success, message, data?, meta?, errors?}. */
+/**
+ * Bentuk respons API yang seragam: {success, message, data?, meta?, errors?}.
+ * Pesan diterjemahkan lewat lang/<bahasa>.json (kalimat Inggris = kunci).
+ */
 final class ApiResponse
 {
     /** @param array<string, mixed>|null $meta */
     public static function success(mixed $data = null, string $message = 'OK', int $status = 200, ?array $meta = null): JsonResponse
     {
-        $body = ['success' => true, 'message' => $message];
+        $body = ['success' => true, 'message' => __($message)];
 
         if ($data !== null) {
             $body['data'] = $data instanceof JsonResource ? $data->resolve(request()) : $data;
@@ -44,7 +47,7 @@ final class ApiResponse
      */
     public static function error(string $message, int $status, ?array $errors = null, array $headers = []): JsonResponse
     {
-        $body = ['success' => false, 'message' => $message];
+        $body = ['success' => false, 'message' => __($message)];
 
         if ($errors !== null) {
             $body['errors'] = $errors;

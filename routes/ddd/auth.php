@@ -12,8 +12,7 @@ Route::prefix('auth')->name('auth.')->group(function (): void {
         Route::post('login/google', [AuthController::class, 'google'])->name('login.google');
     });
 
-    Route::middleware('ddd.auth')->group(function (): void {
-        Route::post('logout', [AuthController::class, 'logout'])->name('logout');
-        Route::get('me', [AuthController::class, 'me'])->name('me');
-    });
+    Route::post('logout', [AuthController::class, 'logout'])->middleware('throttle:30,1')->name('logout');
+
+    Route::get('me', [AuthController::class, 'me'])->middleware('ddd.auth:sanctum')->name('me');
 });

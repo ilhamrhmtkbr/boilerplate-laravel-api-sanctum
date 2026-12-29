@@ -7,12 +7,12 @@ namespace Tests\Feature\Ddd;
 use App\Infrastructure\Auth\AuthUser;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Http;
-use Tests\Concerns\InteractsWithAuth;
+use Tests\Concerns\ActsAsUser;
 use Tests\TestCase;
 
 final class AuthenticationTest extends TestCase
 {
-    use InteractsWithAuth, RefreshDatabase;
+    use ActsAsUser, RefreshDatabase;
 
     protected function setUp(): void
     {
@@ -23,18 +23,29 @@ final class AuthenticationTest extends TestCase
         config()->set('ddd.google.client_id', null);
         config()->set('ddd.google.auto_register', false);
         config()->set('sanctum.stateful', ['localhost']);
-        $this->withHeader('Origin', 'http://localhost'); // bertindak sebagai SPA tepercaya
+        config()->set('session.driver', 'database');
+
+        // Meniru browser yang membuka SPA dari domain terdaftar.
+        $this->withHeader('Referer', 'http://localhost');
     }
 
-    public function test_login_starts_a_session(): void
+    public function test_login_starts_an_http_only_session_without_any_token(): void
     {
         $user = $this->createUser();
 
-        $this->postJson(route('api.v1.auth.login'), ['email' => $user->email, 'password' => 'password123'])
+        $response = $this->postJson(route('api.v1.auth.login'), ['email' => $user->email, 'password' => 'password123'])
             ->assertOk()
-            ->assertJsonMissingPath('data.token');
+            ->assertJsonMissingPath('data');
 
-        $this->assertAuthenticatedAs($user, 'web');
+        $cookie = $response->getCookie((string) config('session.cookie'), decrypt: false);
+        $this->assertNotNull($cookie);
+        $this->assertTrue($cookie->isHttpOnly());
+        $this->assertSame('lax', $cookie->getSameSite());
+    }
+
+    public function test_the_csrf_cookie_endpoint_is_available(): void
+    {
+        $this->get('/sanctum/csrf-cookie')->assertNoContent()->assertCookie('XSRF-TOKEN');
     }
 
     public function test_wrong_password_and_unknown_email_are_rejected(): void
@@ -47,31 +58,44 @@ final class AuthenticationTest extends TestCase
             ->assertUnauthorized();
     }
 
-    public function test_me_returns_the_logged_in_user(): void
+    public function test_the_session_cookie_authenticates_the_next_request(): void
     {
-        $user = $this->actingAsUser(['finance.accounts.view']);
+        $user = $this->createUser(['finance.accounts.view']);
+        $session = $this->loginSession($user);
 
-        $this->getJson(route('api.v1.auth.me'))
+        $this->withSessionCookie($session)->getJson(route('api.v1.auth.me'))
             ->assertOk()
             ->assertJsonPath('data.email', $user->email)
             ->assertJsonPath('data.permissions', ['finance.accounts.view']);
     }
 
-    public function test_guests_are_rejected(): void
+    public function test_guests_get_401_json_even_without_an_accept_header(): void
     {
-        $this->getJson(route('api.v1.auth.me'))->assertUnauthorized();
-        $this->get(route('api.v1.auth.me'))->assertUnauthorized(); // tanpa Accept JSON
+        $this->get(route('api.v1.auth.me'))->assertUnauthorized()->assertJsonPath('success', false);
+
+        $this->withSessionCookie('sesi-palsu')->getJson(route('api.v1.auth.me'))->assertUnauthorized();
     }
 
     public function test_logout_ends_the_session(): void
     {
-        $this->actingAsUser([]);
+        $session = $this->loginSession($this->createUser());
 
-        $this->postJson(route('api.v1.auth.logout'))->assertOk();
-        $this->assertGuest('web');
+        $this->withSessionCookie($session)->postJson(route('api.v1.auth.logout'))->assertOk();
+        $this->withSessionCookie($session)->getJson(route('api.v1.auth.me'))->assertUnauthorized();
+    }
 
-        $this->app['auth']->forgetGuards(); // guard sanctum menyimpan user antar request test
-        $this->getJson(route('api.v1.auth.me'))->assertUnauthorized();
+    public function test_login_from_an_unregistered_domain_is_refused(): void
+    {
+        $user = $this->createUser();
+        $this->flushHeaders();
+
+        $this->postJson(
+            route('api.v1.auth.login'),
+            ['email' => $user->email, 'password' => 'password123'],
+            ['Origin' => 'https://situs-lain.example'],
+        )->assertStatus(400);
+
+        $this->assertGuest('ddd');
     }
 
     public function test_malformed_credentials_are_rejected_without_crashing(): void
@@ -88,19 +112,6 @@ final class AuthenticationTest extends TestCase
         }
 
         $this->postJson(route('api.v1.auth.login'), $payload)->assertTooManyRequests();
-    }
-
-    public function test_login_from_an_untrusted_origin_is_rejected(): void
-    {
-        $user = $this->createUser();
-
-        $this->postJson(
-            route('api.v1.auth.login'),
-            ['email' => $user->email, 'password' => 'password123'],
-            ['Origin' => 'https://situs-lain.example'],
-        )->assertForbidden();
-
-        $this->assertGuest('web');
     }
 
     public function test_recaptcha_is_enforced_when_enabled(): void
@@ -173,9 +184,26 @@ final class AuthenticationTest extends TestCase
         $user = AuthUser::query()->where('email', 'bos@example.test')->firstOrFail();
         $this->assertTrue($user->hasRole('admin', 'web'));
 
-        $this->postJson(route('api.v1.auth.login'), ['email' => $user->email, 'password' => 'rahasia-123'])
+        $session = $this->loginSession($user, 'rahasia-123');
+        $this->withSessionCookie($session)->getJson(route('api.v1.auth.me'))->assertJsonPath('data.roles', ['admin']);
+    }
+
+    private function loginSession(AuthUser $user, string $password = 'password123'): string
+    {
+        $response = $this->postJson(route('api.v1.auth.login'), ['email' => $user->email, 'password' => $password])
             ->assertOk();
-        $this->getJson(route('api.v1.auth.me'))->assertJsonPath('data.roles', ['admin']);
+
+        return (string) $response->getCookie((string) config('session.cookie'))?->getValue();
+    }
+
+    /** Request berikutnya hanya membawa cookie, seperti browser: tanpa sisa state di memori. */
+    private function withSessionCookie(string $session): static
+    {
+        $this->app['auth']->forgetGuards();
+        $this->app['session']->forgetDrivers();
+        $this->app->forgetInstance('session.store');
+
+        return $this->withCredentials()->withCookie((string) config('session.cookie'), $session);
     }
 
     /** @param array<string, string> $claims */

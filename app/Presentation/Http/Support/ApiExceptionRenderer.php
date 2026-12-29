@@ -8,9 +8,11 @@ use App\Domain\Shared\Exceptions\BusinessException;
 use App\Domain\Shared\Exceptions\ConflictException;
 use App\Domain\Shared\Exceptions\EntityNotFoundException;
 use App\Domain\Shared\Exceptions\ServiceUnavailableException;
+use App\Presentation\Http\Middleware\SetApiLocale;
 use Illuminate\Auth\AuthenticationException;
 use Illuminate\Contracts\Debug\ExceptionHandler;
 use Illuminate\Contracts\Foundation\Application;
+use Illuminate\Http\Exceptions\HttpResponseException;
 use Illuminate\Http\Request;
 use Illuminate\Validation\ValidationException;
 use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
@@ -18,8 +20,8 @@ use Throwable;
 
 /**
  * Menerjemahkan exception menjadi respons API, hanya untuk URL di bawah prefix
- * API ini. Error 500 tidak disentuh: Laravel menyembunyikan detailnya sendiri
- * saat APP_DEBUG=false.
+ * API ini. Error 500 hanya mengirim "Server error." (juga saat APP_DEBUG=true);
+ * detailnya tetap dicatat Laravel di log.
  */
 final class ApiExceptionRenderer
 {
@@ -43,18 +45,15 @@ final class ApiExceptionRenderer
                 return null;
             }
 
-            return ApiResponse::error($e->getMessage(), match (true) {
+            // Pesan "tidak ditemukan" diseragamkan (dan bisa diterjemahkan).
+            $message = $e instanceof EntityNotFoundException ? 'Resource not found.' : $e->getMessage();
+
+            return ApiResponse::error($message, match (true) {
                 $e instanceof EntityNotFoundException => 404,
                 $e instanceof ConflictException => 409,
                 $e instanceof ServiceUnavailableException => 503,
                 default => 422,
             });
-        });
-
-        $handler->renderable(function (AuthenticationException $e, Request $request) {
-            return self::handles($request)
-                ? ApiResponse::error('Unauthenticated.', 401)
-                : null;
         });
 
         $handler->renderable(function (ValidationException $e, Request $request) {
@@ -77,12 +76,32 @@ final class ApiExceptionRenderer
                 headers: $e->getHeaders(),
             );
         });
+
+        $handler->renderable(function (AuthenticationException $e, Request $request) {
+            return self::handles($request) ? ApiResponse::error('Unauthenticated.', 401) : null;
+        });
+
+        // Harus paling akhir: semua yang tersisa adalah error tak terduga.
+        $handler->renderable(function (Throwable $e, Request $request) {
+            if ($e instanceof HttpResponseException || ! self::handles($request)) {
+                return null;
+            }
+
+            return ApiResponse::error('Server error.', 500);
+        });
     }
 
     private static function handles(Request $request): bool
     {
         $prefix = trim((string) config('ddd.route_prefix', 'api/v1'), '/');
 
-        return $prefix === '' ? $request->expectsJson() : $request->is($prefix.'/*');
+        $api = $prefix === '' ? $request->expectsJson() : $request->is($prefix.'/*');
+
+        if ($api) {
+            // URL yang tidak ada tidak melewati middleware, jadi bahasa dipilih di sini juga.
+            app()->setLocale(SetApiLocale::pick($request));
+        }
+
+        return $api;
     }
 }

@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace App\Application\Accounting\ChartOfAccount\Actions;
 
-use App\Application\Accounting\ChartOfAccount\Commands\DeleteChartOfAccountCommand;
 use App\Domain\Accounting\ChartOfAccount\Repositories\ChartOfAccountRepositoryInterface;
 use App\Domain\Accounting\ChartOfAccount\Services\ChartOfAccountDomainService;
 
@@ -15,9 +14,9 @@ class DeleteChartOfAccountAction
         private readonly ChartOfAccountDomainService $service,
     ) {}
 
-    public function handle(DeleteChartOfAccountCommand $command): void
+    public function handle(int $id): void
     {
-        $entity = $this->repository->findOrFail($command->id);
+        $entity = $this->repository->findOrFail($id);
 
         $this->service->ensureCanDelete($entity);
 

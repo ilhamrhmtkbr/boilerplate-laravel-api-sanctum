@@ -8,12 +8,12 @@ use App\Infrastructure\Accounting\ChartOfAccount\Models\ChartOfAccountModel;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use PhpOffice\PhpSpreadsheet\Cell\DataType;
 use PhpOffice\PhpSpreadsheet\IOFactory;
-use Tests\Concerns\InteractsWithAuth;
+use Tests\Concerns\ActsAsUser;
 use Tests\TestCase;
 
 final class ChartOfAccountExportTest extends TestCase
 {
-    use InteractsWithAuth, RefreshDatabase;
+    use ActsAsUser, RefreshDatabase;
 
     private const ROUTE = 'api.v1.accounting.chart-of-accounts.export.excel';
 

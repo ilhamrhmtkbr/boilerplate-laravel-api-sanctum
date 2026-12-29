@@ -9,12 +9,7 @@ use App\Application\Accounting\ChartOfAccount\Actions\DeleteChartOfAccountAction
 use App\Application\Accounting\ChartOfAccount\Actions\GetChartOfAccountAction;
 use App\Application\Accounting\ChartOfAccount\Actions\ListChartOfAccountAction;
 use App\Application\Accounting\ChartOfAccount\Actions\UpdateChartOfAccountAction;
-use App\Application\Accounting\ChartOfAccount\Commands\CreateChartOfAccountCommand;
-use App\Application\Accounting\ChartOfAccount\Commands\DeleteChartOfAccountCommand;
-use App\Application\Accounting\ChartOfAccount\Commands\UpdateChartOfAccountCommand;
 use App\Application\Accounting\ChartOfAccount\DTOs\ChartOfAccountData;
-use App\Application\Accounting\ChartOfAccount\Queries\GetChartOfAccountQuery;
-use App\Application\Accounting\ChartOfAccount\Queries\ListChartOfAccountQuery;
 use App\Infrastructure\Accounting\ChartOfAccount\Models\ChartOfAccountModel;
 use App\Presentation\Http\Requests\Accounting\ChartOfAccount\StoreChartOfAccountRequest;
 use App\Presentation\Http\Requests\Accounting\ChartOfAccount\UpdateChartOfAccountRequest;
@@ -29,41 +24,36 @@ final class ChartOfAccountController
     public function index(ListRequest $request, ListChartOfAccountAction $action): JsonResponse
     {
         return ApiResponse::paginated(
-            $action->handle(new ListChartOfAccountQuery($request->criteria())),
+            $action->handle($request->criteria()),
             ChartOfAccountResource::class,
         );
     }
 
     public function store(StoreChartOfAccountRequest $request, CreateChartOfAccountAction $action): JsonResponse
     {
-        $entity = $action->handle(new CreateChartOfAccountCommand(
-            ChartOfAccountData::fromArray($request->validated()),
-        ));
+        $entity = $action->handle(ChartOfAccountData::fromArray($request->validated()));
 
-        return ApiResponse::success(new ChartOfAccountResource($entity), 'Chart Of Account created.', 201);
+        return ApiResponse::success(new ChartOfAccountResource($entity), __(':name created.', ['name' => 'Chart Of Account']), 201);
     }
 
     public function show(ChartOfAccountModel $record, GetChartOfAccountAction $action): JsonResponse
     {
-        $entity = $action->handle(new GetChartOfAccountQuery((int) $record->getKey()));
+        $entity = $action->handle((int) $record->getKey());
 
         return ApiResponse::success(new ChartOfAccountResource($entity));
     }
 
     public function update(ChartOfAccountModel $record, UpdateChartOfAccountRequest $request, UpdateChartOfAccountAction $action): JsonResponse
     {
-        $entity = $action->handle(new UpdateChartOfAccountCommand(
-            (int) $record->getKey(),
-            ChartOfAccountData::fromArray($request->validated()),
-        ));
+        $entity = $action->handle((int) $record->getKey(), ChartOfAccountData::fromArray($request->validated()));
 
-        return ApiResponse::success(new ChartOfAccountResource($entity), 'Chart Of Account updated.');
+        return ApiResponse::success(new ChartOfAccountResource($entity), __(':name updated.', ['name' => 'Chart Of Account']));
     }
 
     public function destroy(ChartOfAccountModel $record, DeleteChartOfAccountAction $action): JsonResponse
     {
-        $action->handle(new DeleteChartOfAccountCommand((int) $record->getKey()));
+        $action->handle((int) $record->getKey());
 
-        return ApiResponse::success(message: 'Chart Of Account deleted.');
+        return ApiResponse::success(message: __(':name deleted.', ['name' => 'Chart Of Account']));
     }
 }

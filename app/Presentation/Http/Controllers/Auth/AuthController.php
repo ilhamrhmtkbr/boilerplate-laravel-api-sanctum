@@ -12,24 +12,26 @@ use App\Presentation\Http\Requests\Auth\LoginRequest;
 use App\Presentation\Http\Support\ApiResponse;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Contracts\Auth\StatefulGuard;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
 
+/** Login SPA: Sanctum + cookie sesi httpOnly. Tidak ada token di response. */
 final class AuthController
 {
-    private const UNTRUSTED = 'Login is only allowed from a trusted frontend origin.';
+    private const NOT_A_FRONTEND = 'This request did not come from a registered frontend domain.';
 
     public function login(LoginRequest $request, RecaptchaVerifier $recaptcha): JsonResponse
     {
-        // Tanpa session = Origin/Referer tidak ada di SANCTUM_STATEFUL_DOMAINS.
+        // Sesi hanya ada untuk domain di SANCTUM_STATEFUL_DOMAINS.
         if (! $request->hasSession()) {
-            return ApiResponse::error(self::UNTRUSTED, 403);
+            return ApiResponse::error(self::NOT_A_FRONTEND, 400);
         }
 
         $recaptcha->verify($request->input('recaptcha_token'), 'login', $request->ip());
 
-        if (! Auth::guard('web')->attempt($request->only('email', 'password'))) {
+        if (! $this->guard()->attempt($request->only('email', 'password'))) {
             return ApiResponse::error('Invalid email or password.', 401);
         }
 
@@ -41,7 +43,7 @@ final class AuthController
     public function google(GoogleLoginRequest $request, RecaptchaVerifier $recaptcha, GoogleIdTokenVerifier $google): JsonResponse
     {
         if (! $request->hasSession()) {
-            return ApiResponse::error(self::UNTRUSTED, 403);
+            return ApiResponse::error(self::NOT_A_FRONTEND, 400);
         }
 
         $recaptcha->verify($request->input('recaptcha_token'), 'login_google', $request->ip());
@@ -52,7 +54,7 @@ final class AuthController
             return ApiResponse::error('This Google account is not registered.', 403);
         }
 
-        Auth::guard('web')->login($user);
+        $this->guard()->login($user);
         $request->session()->regenerate();
 
         return ApiResponse::success(message: 'Login successful.');
@@ -60,9 +62,8 @@ final class AuthController
 
     public function logout(Request $request): JsonResponse
     {
-        Auth::guard('web')->logout();
-
         if ($request->hasSession()) {
+            $this->guard()->logout();
             $request->session()->invalidate();
             $request->session()->regenerateToken();
         }
@@ -126,5 +127,13 @@ final class AuthController
             'password' => Hash::make(Str::random(40)),
             'email_verified_at' => now(),
         ]);
+    }
+
+    private function guard(): StatefulGuard
+    {
+        /** @var StatefulGuard $guard */
+        $guard = Auth::guard('ddd');
+
+        return $guard;
     }
 }

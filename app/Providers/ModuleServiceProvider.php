@@ -5,7 +5,8 @@ declare(strict_types=1);
 namespace App\Providers;
 
 use App\Infrastructure\Auth\AuthUser;
-use App\Presentation\Http\Middleware\AuthenticateSanctum;
+use App\Presentation\Http\Middleware\AuthenticateApi;
+use App\Presentation\Http\Middleware\SetApiLocale;
 use App\Presentation\Http\Support\ApiExceptionRenderer;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Request;
@@ -27,8 +28,12 @@ final class ModuleServiceProvider extends ServiceProvider
 {
     public function register(): void
     {
-        // Guard 'web' harus mengembalikan AuthUser, karena Policy memakai tipe itu.
-        config(['auth.providers.users.model' => AuthUser::class]);
+        // Guard sesi khusus, sehingga guard "web" bawaan tidak berubah.
+        config([
+            'auth.guards.ddd' => ['driver' => 'session', 'provider' => 'ddd_users'],
+            'auth.providers.ddd_users' => ['driver' => 'eloquent', 'model' => AuthUser::class],
+            'sanctum.guard' => ['ddd'], // Sanctum membaca sesi dari guard ini
+        ]);
 
         foreach ($this->entities() as [$module, $entity]) {
             $domain = "App\\Domain\\{$module}\\{$entity}";
@@ -58,7 +63,8 @@ final class ModuleServiceProvider extends ServiceProvider
 
     public function boot(Router $router): void
     {
-        $router->aliasMiddleware('ddd.auth', AuthenticateSanctum::class);
+        $router->aliasMiddleware('ddd.auth', AuthenticateApi::class);
+        $router->aliasMiddleware('ddd.locale', SetApiLocale::class);
 
         RateLimiter::for('ddd-login', function (Request $request): array {
             $email = $request->input('email'); // belum divalidasi, bisa berupa array
@@ -92,14 +98,15 @@ final class ModuleServiceProvider extends ServiceProvider
 
     private function mapRoutes(): void
     {
-        Route::middleware([EnsureFrontendRequestsAreStateful::class, 'api'])
+        // Stateful: request dari domain SPA mendapat cookie, sesi, dan cek CSRF.
+        Route::middleware(['ddd.locale', EnsureFrontendRequestsAreStateful::class, 'api'])
             ->prefix((string) config('ddd.route_prefix', 'api/v1'))
             ->name('api.v1.')
             ->group(function (): void {
                 require base_path('routes/ddd/health.php');
                 require base_path('routes/ddd/auth.php');
 
-                Route::middleware('ddd.auth')->group(function (): void {
+                Route::middleware('ddd.auth:sanctum')->group(function (): void {
                     foreach ($this->entities() as [, , $meta]) {
                         Route::prefix($meta['module_slug'])
                             ->name($meta['module_slug'].'.')

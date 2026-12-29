@@ -8,8 +8,8 @@ use App\Models\User;
 use Spatie\Permission\Traits\HasRoles;
 
 /**
- * User yang dipakai guard web/Sanctum. Mewarisi App\Models\User milik Anda (file itu
- * tidak diubah generator), menambahkan role/izin Spatie.
+ * User yang dipakai untuk login API. Mewarisi App\Models\User milik Anda (file
+ * itu tidak diubah generator) dan menambahkan role/izin Spatie.
  */
 class AuthUser extends User
 {

@@ -7,12 +7,12 @@ namespace Tests\Feature\Ddd;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Spatie\Permission\Models\Permission;
 use Spatie\Permission\Models\Role;
-use Tests\Concerns\InteractsWithAuth;
+use Tests\Concerns\ActsAsUser;
 use Tests\TestCase;
 
 final class AccessControlTest extends TestCase
 {
-    use InteractsWithAuth, RefreshDatabase;
+    use ActsAsUser, RefreshDatabase;
 
     private string $resource;
 

@@ -6,12 +6,12 @@ namespace Tests\Feature\Accounting;
 
 use App\Infrastructure\Accounting\ChartOfAccount\Models\ChartOfAccountModel;
 use Illuminate\Foundation\Testing\RefreshDatabase;
-use Tests\Concerns\InteractsWithAuth;
+use Tests\Concerns\ActsAsUser;
 use Tests\TestCase;
 
 final class ChartOfAccountPdfTest extends TestCase
 {
-    use InteractsWithAuth, RefreshDatabase;
+    use ActsAsUser, RefreshDatabase;
 
     private const ROUTE = 'api.v1.accounting.chart-of-accounts.';
 

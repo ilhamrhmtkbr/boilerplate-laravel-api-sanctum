@@ -5,6 +5,9 @@ declare(strict_types=1);
 return [
     'route_prefix' => env('DDD_ROUTE_PREFIX', 'api/v1'),
 
+    // Bahasa pesan API bila request tidak mengirim Accept-Language: en atau id.
+    'locale' => env('API_LOCALE', 'en'),
+
     'recaptcha' => [
         // Default aktif di production. Set RECAPTCHA_ENABLED=false bila tidak dipakai.
         'enabled' => (bool) env('RECAPTCHA_ENABLED', env('APP_ENV') === 'production'),

@@ -65,7 +65,7 @@ final class ChartOfAccount
         $name = trim($name);
 
         if ($name === '') {
-            throw new BusinessRuleException('Chart Of Account name cannot be empty.');
+            throw new BusinessRuleException('Name cannot be empty.');
         }
 
         return $name;
