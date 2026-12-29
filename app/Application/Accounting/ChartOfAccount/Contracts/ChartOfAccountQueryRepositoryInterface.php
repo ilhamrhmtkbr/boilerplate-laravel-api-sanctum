@@ -4,17 +4,12 @@ declare(strict_types=1);
 
 namespace App\Application\Accounting\ChartOfAccount\Contracts;
 
-use Illuminate\Pagination\LengthAwarePaginator;
+use App\Application\Shared\DTOs\ListCriteria;
+use App\Application\Shared\DTOs\PaginatedResult;
 
+/** Sisi baca. Tambahkan query khusus laporan/dashboard di sini. */
 interface ChartOfAccountQueryRepositoryInterface
 {
-    /**
-     * @return LengthAwarePaginator<int, array<string, mixed>>
-     */
-    public function paginate(array $filters = [], int $perPage = 15): LengthAwarePaginator;
-
-    /**
-     * @return array<string, mixed>
-     */
-    public function findOrFail(int $id): array;
+    /** @return PaginatedResult<\App\Domain\Accounting\ChartOfAccount\Entities\ChartOfAccount> */
+    public function paginate(ListCriteria $criteria): PaginatedResult;
 }

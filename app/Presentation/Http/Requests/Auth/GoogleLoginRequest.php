@@ -5,24 +5,21 @@ declare(strict_types=1);
 namespace App\Presentation\Http\Requests\Auth;
 
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Validation\Rule;
 
-class GoogleLoginRequest extends FormRequest
+final class GoogleLoginRequest extends FormRequest
 {
-    public function authorize(): bool { return true; }
+    public function authorize(): bool
+    {
+        return true;
+    }
 
+    /** @return array<string, array<int, mixed>> */
     public function rules(): array
     {
         return [
-            'id_token'        => ['required', 'string'],
-            'recaptcha_token' => ['required', 'string'],
-        ];
-    }
-
-    public function messages(): array
-    {
-        return [
-            'id_token.required'        => 'Google ID token is required.',
-            'recaptcha_token.required' => 'reCAPTCHA verification is required.',
+            'id_token' => ['required', 'string', 'max:8192'],
+            'recaptcha_token' => [Rule::requiredIf((bool) config('ddd.recaptcha.enabled')), 'nullable', 'string', 'max:4096'],
         ];
     }
 }

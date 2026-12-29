@@ -5,28 +5,22 @@ declare(strict_types=1);
 namespace App\Presentation\Http\Requests\Auth;
 
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Validation\Rule;
 
-class LoginRequest extends FormRequest
+final class LoginRequest extends FormRequest
 {
-    public function authorize(): bool { return true; }
+    public function authorize(): bool
+    {
+        return true;
+    }
 
+    /** @return array<string, array<int, mixed>> */
     public function rules(): array
     {
         return [
-            'email'           => ['required', 'string', 'email', 'max:255'],
-            'password'        => ['required', 'string', 'min:8'],
-            'recaptcha_token' => ['required', 'string'],
-        ];
-    }
-
-    public function messages(): array
-    {
-        return [
-            'email.required'           => 'Email address is required.',
-            'email.email'              => 'Please provide a valid email address.',
-            'password.required'        => 'Password is required.',
-            'password.min'             => 'Password must be at least 8 characters.',
-            'recaptcha_token.required' => 'reCAPTCHA verification is required.',
+            'email' => ['required', 'string', 'email', 'max:255'],
+            'password' => ['required', 'string', 'max:255'],
+            'recaptcha_token' => [Rule::requiredIf((bool) config('ddd.recaptcha.enabled')), 'nullable', 'string', 'max:4096'],
         ];
     }
 }

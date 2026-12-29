@@ -4,118 +4,127 @@ declare(strict_types=1);
 
 namespace App\Presentation\Http\Controllers\Auth;
 
-use App\Application\Auth\Commands\LoginCommand;
-use App\Application\Auth\Commands\LoginWithGoogleCommand;
-use App\Application\Auth\Commands\LogoutCommand;
-use App\Application\Auth\Commands\RefreshTokenCommand;
-use App\Helpers\ResponseApiHelper;
-use App\Models\User;
-use App\Presentation\Http\Middleware\CheckSanctumCookie;
+use App\Application\Auth\Services\GoogleIdTokenVerifier;
+use App\Application\Auth\Services\RecaptchaVerifier;
+use App\Infrastructure\Auth\AuthUser;
 use App\Presentation\Http\Requests\Auth\GoogleLoginRequest;
 use App\Presentation\Http\Requests\Auth\LoginRequest;
+use App\Presentation\Http\Support\ApiResponse;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Cookie;
+use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Str;
 
-/**
- * AuthController — Laravel Sanctum Personal Access Token (PAT) edition.
- *
- * All tokens are stored in the personal_access_tokens table and delivered
- * to the client exclusively via an httpOnly + Secure + SameSite=Strict
- * cookie ('sanctum_token'), keeping the plaintext token out of JS reach.
- *
- * The Controller is intentionally thin: it maps HTTP in, delegates to an
- * Application Command, and maps the result back to an HTTP response. The
- * "how" of login/refresh/logout lives in Application\Auth\Commands.
- *
- * Endpoints:
- *   POST /auth/login              — email + password + reCAPTCHA
- *   POST /auth/login/google       — Google ID token + reCAPTCHA
- *   POST /auth/refresh            — rotate token (delete old, issue new)
- *   POST /auth/logout             — revoke token, clear cookie
- *   GET  /auth/me                 — current authenticated user
- */
-class AuthController
+final class AuthController
 {
-    public function __construct(
-        private readonly LoginCommand $loginCommand,
-        private readonly LoginWithGoogleCommand $loginWithGoogleCommand,
-        private readonly RefreshTokenCommand $refreshTokenCommand,
-        private readonly LogoutCommand $logoutCommand,
-    ) {}
+    private const UNTRUSTED = 'Login is only allowed from a trusted frontend origin.';
 
-    // ── Public endpoints ──────────────────────────────────────────
-
-    public function login(LoginRequest $request): JsonResponse
+    public function login(LoginRequest $request, RecaptchaVerifier $recaptcha): JsonResponse
     {
-        try {
-            $result = ($this->loginCommand)(
-                email:          $request->string('email')->toString(),
-                password:       $request->string('password')->toString(),
-                recaptchaToken: $request->string('recaptcha_token')->toString(),
-            );
-
-            return $this->issueTokenResponse($result['token'], $result['user'], 'Login successful.');
-        } catch (\Throwable $e) {
-            return ResponseApiHelper::error($e);
+        // Tanpa session = Origin/Referer tidak ada di SANCTUM_STATEFUL_DOMAINS.
+        if (! $request->hasSession()) {
+            return ApiResponse::error(self::UNTRUSTED, 403);
         }
+
+        $recaptcha->verify($request->input('recaptcha_token'), 'login', $request->ip());
+
+        if (! Auth::guard('web')->attempt($request->only('email', 'password'))) {
+            return ApiResponse::error('Invalid email or password.', 401);
+        }
+
+        $request->session()->regenerate(); // cegah session fixation
+
+        return ApiResponse::success(message: 'Login successful.');
     }
 
-    public function loginWithGoogle(GoogleLoginRequest $request): JsonResponse
+    public function google(GoogleLoginRequest $request, RecaptchaVerifier $recaptcha, GoogleIdTokenVerifier $google): JsonResponse
     {
-        try {
-            $result = ($this->loginWithGoogleCommand)(
-                idToken:        $request->string('id_token')->toString(),
-                recaptchaToken: $request->string('recaptcha_token')->toString(),
-            );
-
-            return $this->issueTokenResponse($result['token'], $result['user'], 'Google login successful.');
-        } catch (\Throwable $e) {
-            return ResponseApiHelper::error($e);
+        if (! $request->hasSession()) {
+            return ApiResponse::error(self::UNTRUSTED, 403);
         }
-    }
 
-    // ── Protected endpoints (auth.sanctum middleware required) ────
+        $recaptcha->verify($request->input('recaptcha_token'), 'login_google', $request->ip());
+
+        $user = $this->resolveGoogleUser($google->verify((string) $request->input('id_token')));
+
+        if ($user === null) {
+            return ApiResponse::error('This Google account is not registered.', 403);
+        }
+
+        Auth::guard('web')->login($user);
+        $request->session()->regenerate();
+
+        return ApiResponse::success(message: 'Login successful.');
+    }
 
     public function logout(Request $request): JsonResponse
     {
-        ($this->logoutCommand)($request->user());
+        Auth::guard('web')->logout();
 
-        return ResponseApiHelper::success('Logged out successfully.')
-            ->withCookie(Cookie::forget('sanctum_token'));
-    }
-
-    public function refresh(Request $request): JsonResponse
-    {
-        try {
-            $result = ($this->refreshTokenCommand)($request->user());
-
-            return $this->issueTokenResponse($result['token'], $result['user'], 'Token refreshed successfully.');
-        } catch (\Throwable $e) {
-            return ResponseApiHelper::error('Unable to refresh token. Please login again.', 401);
+        if ($request->hasSession()) {
+            $request->session()->invalidate();
+            $request->session()->regenerateToken();
         }
+
+        return ApiResponse::success(message: 'Logged out.');
     }
 
     public function me(Request $request): JsonResponse
     {
-        return ResponseApiHelper::success('Authenticated user retrieved.', $request->user());
+        /** @var AuthUser $user */
+        $user = $request->user();
+
+        return ApiResponse::success([
+            'id' => $user->getKey(),
+            'name' => $user->name,
+            'email' => $user->email,
+            'avatar' => $user->avatar,
+            'roles' => $user->getRoleNames()->sort()->values()->all(),
+            'permissions' => $user->hasRole('admin', 'web')
+                ? ['*']
+                : $user->getAllPermissions()->pluck('name')->sort()->values()->all(),
+        ]);
     }
 
-    // ── Private Helpers ───────────────────────────────────────────
-
-    /**
-     * Build a JSON response that sets the Sanctum PAT as an httpOnly cookie.
-     * The response body does NOT include the raw token — only meta info.
-     * This is HTTP response shaping, not business logic, so it stays here.
-     */
-    private function issueTokenResponse(string $token, User $user, string $message): JsonResponse
+    /** @param array{sub: string, email: string, name: string, avatar: ?string, authoritative: bool} $identity */
+    private function resolveGoogleUser(array $identity): ?AuthUser
     {
-        $expiresIn = (int) config('sanctum.expiration', 120) * 60; // seconds
+        $user = AuthUser::query()->where('google_sub', $identity['sub'])->first();
 
-        return ResponseApiHelper::success($message, [
-            'token_type' => 'httponly_cookie',
-            'expires_in' => $expiresIn,
-            'user'       => $user,
-        ])->withCookie(CheckSanctumCookie::makeSanctumCookie($token));
+        if ($user !== null) {
+            return $user;
+        }
+
+        $byEmail = AuthUser::query()->whereRaw('LOWER(email) = ?', [$identity['email']])->first();
+
+        if ($byEmail !== null) {
+            // Tautkan otomatis hanya bila Google memang berwenang atas domain email itu
+            // (Gmail / Workspace), email akun ini sudah terverifikasi (cegah pembajakan
+            // lewat pendaftaran lebih dulu), dan belum tertaut ke akun Google lain.
+            if (! $identity['authoritative'] || $byEmail->email_verified_at === null || $byEmail->google_sub !== null) {
+                return null;
+            }
+
+            $byEmail->forceFill([
+                'google_sub' => $identity['sub'],
+                'avatar' => $byEmail->avatar ?? $identity['avatar'],
+            ])->save();
+
+            return $byEmail;
+        }
+
+        if (! config('ddd.google.auto_register')) {
+            return null;
+        }
+
+        return AuthUser::query()->forceCreate([
+            'name' => $identity['name'] !== '' ? $identity['name'] : $identity['email'],
+            'email' => $identity['email'],
+            'google_sub' => $identity['sub'],
+            'avatar' => $identity['avatar'],
+            'password' => Hash::make(Str::random(40)),
+            'email_verified_at' => now(),
+        ]);
     }
 }

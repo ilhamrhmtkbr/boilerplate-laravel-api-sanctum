@@ -4,16 +4,11 @@ declare(strict_types=1);
 
 namespace App\Application\Accounting\ChartOfAccount\Commands;
 
-use App\Application\Accounting\ChartOfAccount\DTOs\ChartOfAccountDTO;
-use App\Domain\Accounting\Entities\ChartOfAccount;
-use App\Domain\Accounting\Repositories\Contracts\ChartOfAccountRepositoryInterface;
+use App\Application\Accounting\ChartOfAccount\DTOs\ChartOfAccountData;
 
 final class CreateChartOfAccountCommand
 {
-    public function __construct(private readonly ChartOfAccountRepositoryInterface $repository) {}
-
-    public function __invoke(ChartOfAccountDTO $dto): ChartOfAccount
-    {
-        return $this->repository->create($dto->toArray());
-    }
+    public function __construct(
+        public readonly ChartOfAccountData $data,
+    ) {}
 }

@@ -1,0 +1,28 @@
+# Changelog
+
+Seluruh perubahan penting pada proyek ini akan didokumentasikan dalam file ini.
+
+Format changelog mengikuti prinsip [Keep a Changelog](https://keepachangelog.com/en/1.1.0), dengan versioning berdasarkan [Semantic Versioning](https://semver.org/).
+
+## [2.0.0] - 2026-12-29
+
+### Added
+- Integrasi `spatie/laravel-permission` untuk manajemen Role dan Permission.
+
+### Changed
+- Perombakan arsitektur DDD menggunakan pendekatan Concentric Architecture.
+- Penyempurnaan dependency direction antarlapisan.
+- Perbaikan mekanisme komunikasi Application dan Infrastructure.
+- Penyempurnaan `ResponseApiHelper` untuk pengelolaan respons API.
+- Penyempurnaan exception handling dan error handling.
+- Penyempurnaan struktur dan implementasi boilerplate.
+
+### Breaking Changes
+- Perubahan struktur dan pola implementasi arsitektur dari versi 1.x.
+- Penyesuaian implementasi aplikasi diperlukan agar sesuai dengan arsitektur terbaru.
+
+## [1.0.0] - 2026-05-22
+
+### Added
+- Rilis awal Laravel API Sanctum Boilerplate.
+- Fondasi struktur aplikasi awal.
